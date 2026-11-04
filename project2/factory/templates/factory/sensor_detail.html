@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI"
+            crossorigin="anonymous"></script>
+    <title>{{ object }}</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-white">
+<div class="container">
+    <div class="row">
+        <div class="col-1">
+            <a href="{% url 'factory:home' %}">
+                <img src="{% static 'factory/logo.png' %}" class="w-100" alt="">
+            </a>
+        </div>
+    </div>
+
+    <h1>{{ object }}</h1>
+
+    <div>
+        {% for sensor1 in object.get_neighbors_sensor %}
+            <a href="{% url 'factory:sensor-detail' pk=sensor1.id %}" class="mx-2">
+                {{ sensor1.name }}
+            </a>
+        {% endfor %}
+    </div>
+
+    <div class="row">
+        <div class="col-2 mt-3">
+            <p>Середнє: {{ avg_value|floatformat:3 }} {{ object.get_unit_display }}</p>
+            <p>Найменше: {{ min_value|floatformat:3 }} {{ object.get_unit_display }}</p>
+            <p>Найбільше: {{ max_value|floatformat:3 }} {{ object.get_unit_display }}</p>
+            <p>RMS: {{ rms_value|floatformat:3 }} {{ object.get_unit_display }}</p>
+            <p>Поріг: {{ threshold|floatformat:3 }} {{ object.get_unit_display }}</p>
+            <p>Z-score: {{ z_score|floatformat:3 }}</p>
+            <p>Статус Z-score: {{ z_status }}</p>
+            {% if is_over_threshold %}
+                <div class="alert alert-danger p-2">
+                    Перевищено порогове значення
+                </div>
+            {% else %}
+                <div class="alert alert-success p-2">
+                    Показник у межах норми
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="col-10">
+            <canvas id="sensorChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    let chart = null;
+
+    function calculateSMA(values, index, windowSize) {
+        const start = Math.max(0, index - windowSize + 1);
+        const window = values.slice(start, index + 1);
+        const sum = window.reduce((acc, value) => acc + value, 0);
+        return sum / window.length;
+    }
+
+    async function loadSensorData() {
+        const response = await fetch('/factory/api/sensor/data/?sensor_id={{ object.id }}');
+        const data = await response.json();
+
+        const labels = data.map(item => new Date(item.timestamp).toLocaleTimeString());
+        const values = data.map(item => Number(item.value));
+        const smoothedValues = values.map((val, idx, arr) => calculateSMA(arr, idx, 5));
+
+        if (!chart) {
+            const ctx = document.getElementById('sensorChart').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'показання сенсора',
+                            data: values,
+                            borderWidth: 3,
+                            fill: false
+                        },
+                        {
+                            label: 'SMA 5',
+                            data: smoothedValues,
+                            borderWidth: 3,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    scales: {
+                        y: {beginAtZero: true}
+                    }
+                }
+            });
+        } else {
+            chart.data.labels = labels;
+            chart.data.datasets[0].data = values;
+            chart.data.datasets[1].data = smoothedValues;
+            chart.update();
+        }
+    }
+
+    loadSensorData();
+    setInterval(loadSensorData, 3000);
+</script>
+</body>
+</html>
